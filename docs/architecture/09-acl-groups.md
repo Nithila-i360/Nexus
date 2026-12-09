@@ -31,7 +31,7 @@ copies are what the sync check compares against it.
 | --- | --- | --- |
 | 1 | Domain reads (`src/domain/groups.ts`) | Done — on `main` |
 | 2 | Routes, pages, group/member tables, sidebar nav | Done — `feat/acl-groups-phase-2-routes` |
-| 3 | Worker profile "Groups" card | Planned |
+| 3 | Worker profile "Groups" card | Done — `feat/acl-groups-phase-3-worker-card` |
 | 4 | "Find groups by worker" interactive lookup | Planned |
 | 5 | Group sync validation (core → service copies) | Planned |
 | 6 | Unit tests + `lint` / `typecheck` / `build` | Planned |
@@ -107,7 +107,22 @@ Behaviour notes:
   switches to `JOB_ROLE`.
 - 10 rows per page, with prev/next via the shared `Pager`.
 
-## 5. Phase 5 — group sync validation (planned)
+## 5. Phase 3 — worker profile groups card
+
+The worker detail page now shows the worker's staff group memberships, read
+from `dtvd_employee.usergroups` and resolved to the core group definitions.
+
+- Component: [`worker-groups.tsx`](../../src/components/dashboard/worker-groups.tsx)
+  — an async server component that calls `listGroupsForWorker(workerId)`.
+- Rendered on
+  [`workers/[workerId]/page.tsx`](../../src/app/dashboard/[orgId]/workers/[workerId]/page.tsx)
+  under a "Groups" heading, above the sync/access-key sections.
+- Each row links to the group detail page; the card shows an empty state when
+  the worker has no `USER` memberships.
+- `JOB_ROLE` memberships are deliberately excluded here; the group detail page
+  can list them.
+
+## 6. Phase 5 — group sync validation (planned)
 
 This follows the existing worker-sync pattern rather than inventing a new one.
 
@@ -134,7 +149,7 @@ An optional second card (decision still open): membership integrity — orphaned
 `usergroups` rows, missing user/group targets, or an organisation mismatch
 between the group and its membership rows.
 
-## 6. Verification
+## 7. Verification
 
 Run after each phase:
 
@@ -146,7 +161,7 @@ npm test --if-present # unit tests are Vitest; use `npx vitest run` today
 npm run build         # Phase 6 / before merging a route change
 ```
 
-## 7. Open decisions / known limitations
+## 8. Open decisions / known limitations
 
 1. **Sync copies:** employee only, or employee + analytics + opensearch?
    `rdat`/`fatigue` subsets will produce `MISSING` noise.
@@ -160,10 +175,10 @@ npm run build         # Phase 6 / before merging a route change
 5. **Docs drift:** older architecture docs still describe flat routes and the
    legacy data layer. This file describes the current ACL implementation.
 
-## 8. Branch history
+## 9. Branch history
 
 | Branch | Commit | Contents |
 | --- | --- | --- |
 | `main` | `3699949` | Phase 1 — domain reads |
-| `feat/acl-groups-phase-2-routes` | `d8d94fb` | Phase 2 — routes/pages/UI |
-| `feat/acl-groups-phase-3-worker-card` (next) | — | Phase 3 — worker profile groups card |
+| `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` | Phase 2 — routes/pages/UI + this doc |
+| `feat/acl-groups-phase-3-worker-card` | — | Phase 3 — worker profile groups card |
