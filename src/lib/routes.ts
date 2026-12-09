@@ -11,6 +11,13 @@ export const routes = {
   orgWorkers: (orgId: string) => `/dashboard/${orgId}/workers`,
   worker: (orgId: string, workerId: string) =>
     `/dashboard/${orgId}/workers/${workerId}`,
+  /** All ACL groups, across every organisation. */
+  groups: () => '/dashboard/groups',
+  /** One organisation's ACL groups. */
+  orgGroups: (orgId: string) => `/dashboard/${orgId}/groups`,
+  /** One ACL group, scoped to its organisation. */
+  group: (orgId: string, groupId: string) =>
+    `/dashboard/${orgId}/groups/${groupId}`,
   site: (orgId: string, siteId: string) => `/dashboard/${orgId}/${siteId}`,
   gate: (orgId: string, siteId: string, gateId: string) =>
     `/dashboard/${orgId}/${siteId}/${gateId}`,
