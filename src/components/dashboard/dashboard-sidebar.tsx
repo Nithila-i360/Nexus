@@ -15,8 +15,12 @@ import {
 import { NexusLogo } from '../composite/NexusLogo';
 import Link from 'next/link';
 import { routes } from '@/lib/routes';
-import { Building2Icon, FileTextIcon, LayoutGridIcon } from 'lucide-react';
-import { usePathname } from 'next/navigation';
+import {
+  Building2Icon,
+  FileTextIcon,
+  LayoutGridIcon,
+  ShieldCheckIcon,
+} from 'lucide-react';import { usePathname } from 'next/navigation';
 import SidebarResourceHierarchy from './hierarchy';
 import type { CursorPage, HierarchyNode } from '@/types/database';
 
@@ -54,6 +58,12 @@ export default function DashboardSidebar({
                 label="Organisations"
                 icon={<Building2Icon />}
                 active={pathname.startsWith(routes.organisations())}
+              />
+              <NavigationItem
+                href={routes.groups()}
+                label="Access Groups"
+                icon={<ShieldCheckIcon />}
+                active={pathname.startsWith(routes.groups())}
               />
               <NavigationItem
                 href={routes.activeSitesReport()}
