@@ -10,8 +10,8 @@ import { Pager } from '@/components/dashboard/pager';
 import { getOrganisation } from '@/domain/organisations';
 import {
   getGroupDetail,
+  groupMemberKindFacets,
   listGroupMembersPage,
-  type GroupMemberKind,
 } from '@/domain/groups';
 import { routes } from '@/lib/routes';
 import { formatDateTime } from '@/lib/utils';
@@ -30,13 +30,11 @@ export default async function GroupDetailPage({
   ]);
   if (!org || !group) notFound();
 
-  const memberKind: GroupMemberKind =
-    param(query.memberKind) === 'JOB_ROLE' ? 'JOB_ROLE' : 'USER';
-  const members = await listGroupMembersPage(
-    groupId,
-    param(query.members),
-    memberKind,
-  );
+  const memberKind = param(query.memberKind).trim() || null;
+  const [kinds, members] = await Promise.all([
+    groupMemberKindFacets(groupId),
+    listGroupMembersPage(groupId, param(query.members), memberKind),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -87,7 +85,7 @@ export default async function GroupDetailPage({
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-lg font-semibold">Members</h2>
-          <GroupMemberKindFilter kind={memberKind} />
+          <GroupMemberKindFilter kind={memberKind} kinds={kinds} />
         </div>
         <GroupMembersTable items={members.items} orgId={orgId} />
         <Pager

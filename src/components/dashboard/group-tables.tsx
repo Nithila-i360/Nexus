@@ -108,7 +108,7 @@ export function GroupTable({
   );
 }
 
-/** One group's memberships (staff or job-role), joined to the worker record. */
+/** One group's membership rows, joined to the worker record. */
 export function GroupMembersTable({
   items,
   orgId,
@@ -155,7 +155,7 @@ export function GroupMembersTable({
           </TableRow>
         ))}
         {!items.length && (
-          <EmptyRow columns={5}>No memberships of this kind.</EmptyRow>
+          <EmptyRow columns={5}>No memberships found.</EmptyRow>
         )}
       </TableBody>
     </Table>
