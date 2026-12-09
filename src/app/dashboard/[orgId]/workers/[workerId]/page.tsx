@@ -14,6 +14,7 @@ import {
   History,
 } from 'lucide-react';
 import { WorkerAssignmentsTable } from '@/components/dashboard/worker-assignments-table';
+import { WorkerGroups } from '@/components/dashboard/worker-groups';
 import {
   WorkerAccessKeys,
   WorkerAccessKeysSkeleton,
@@ -326,6 +327,11 @@ export default async function WorkerProfilePage({
           </div>
         </CardContent>
       </Card>
+
+      <div>
+        <h2 className="mb-3 font-heading text-lg font-semibold">Groups</h2>
+        <WorkerGroups workerId={workerId} />
+      </div>
 
       <WorkerSyncSection
         orgId={orgId}
