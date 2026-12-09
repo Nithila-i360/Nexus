@@ -32,7 +32,7 @@ copies are what the sync check compares against it.
 | 1 | Domain reads (`src/domain/groups.ts`) | Done — on `main` |
 | 2 | Routes, pages, group/member tables, sidebar nav | Done — `feat/acl-groups-phase-2-routes` |
 | 3 | Worker profile "Groups" card | Done — `feat/acl-groups-phase-3-worker-card` |
-| 4 | "Find groups by worker" interactive lookup | Planned |
+| 4 | "Find groups by worker" interactive lookup | Done — `feat/acl-groups-phase-4-find-by-worker` |
 | 5 | Group sync validation (core → service copies) | Planned |
 | 6 | Unit tests + `lint` / `typecheck` / `build` | Planned |
 
@@ -122,7 +122,22 @@ from `dtvd_employee.usergroups` and resolved to the core group definitions.
 - `JOB_ROLE` memberships are deliberately excluded here; the group detail page
   can list them.
 
-## 6. Phase 5 — group sync validation (planned)
+## 6. Phase 4 — find groups by worker
+
+The global groups page now has a "Find groups by worker" card:
+
+- Component: [`group-worker-lookup.tsx`](../../src/components/dashboard/group-worker-lookup.tsx)
+  — a client island using TanStack Query mutations.
+- Server action: [`group-lookup.ts`](../../src/actions/group-lookup.ts)
+  (`searchWorkersForGroupLookup`, `fetchWorkerGroupsForLookup`). Both call
+  `requireActiveDatabaseConnection()` first, like every other action.
+- Search looks up workers by exact id, name or employee ID (case-insensitive,
+  capped at 10), optionally scoped to one organisation. Picking a worker loads
+  their `kind: 'USER'` group memberships as a table linking to group detail.
+- `searchWorkersForGroups(orgId, query)` now accepts `orgId = 'all'` to search
+  every organisation and returns each worker's organisation name/id.
+
+## 7. Phase 5 — group sync validation (planned)
 
 This follows the existing worker-sync pattern rather than inventing a new one.
 
@@ -149,7 +164,7 @@ An optional second card (decision still open): membership integrity — orphaned
 `usergroups` rows, missing user/group targets, or an organisation mismatch
 between the group and its membership rows.
 
-## 7. Verification
+## 8. Verification
 
 Run after each phase:
 
@@ -161,7 +176,7 @@ npm test --if-present # unit tests are Vitest; use `npx vitest run` today
 npm run build         # Phase 6 / before merging a route change
 ```
 
-## 8. Open decisions / known limitations
+## 9. Open decisions / known limitations
 
 1. **Sync copies:** employee only, or employee + analytics + opensearch?
    `rdat`/`fatigue` subsets will produce `MISSING` noise.
@@ -175,10 +190,11 @@ npm run build         # Phase 6 / before merging a route change
 5. **Docs drift:** older architecture docs still describe flat routes and the
    legacy data layer. This file describes the current ACL implementation.
 
-## 9. Branch history
+## 10. Branch history
 
 | Branch | Commit | Contents |
 | --- | --- | --- |
 | `main` | `3699949` | Phase 1 — domain reads |
-| `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` | Phase 2 — routes/pages/UI + this doc |
-| `feat/acl-groups-phase-3-worker-card` | — | Phase 3 — worker profile groups card |
+| `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` (merged `1c925d8`) | Phase 2 — routes/pages/UI + this doc |
+| `feat/acl-groups-phase-3-worker-card` | `792ecec` (merged `d82fca0`) | Phase 3 — worker profile groups card |
+| `feat/acl-groups-phase-4-find-by-worker` | — | Phase 4 — find groups by worker |
