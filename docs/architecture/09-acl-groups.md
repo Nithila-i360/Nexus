@@ -34,7 +34,7 @@ copies are what the sync check compares against it.
 | 3 | Worker profile "Groups" card | Done — `feat/acl-groups-phase-3-worker-card` |
 | 4 | "Find groups by worker" interactive lookup | Done — `feat/acl-groups-phase-4-find-by-worker` |
 | 5 | Group sync validation (core → service copies) | Done — `feat/acl-groups-phase-5-sync` |
-| 6 | Unit tests + `lint` / `typecheck` / `build` | Planned |
+| 6 | Unit tests + `lint` / `typecheck` / `build` | Done — `feat/acl-groups-phase-6-tests` |
 
 ## 3. Phase 1 — domain reads
 
@@ -184,7 +184,32 @@ A second card (decision still open): membership integrity — orphaned
 `usergroups` rows, missing user/group targets, or an organisation mismatch
 between the group and its membership rows.
 
-## 8. Verification
+## 8. Phase 6 — tests and checks
+
+`domain/group-sync/compare.ts` is pure and unit tested directly:
+
+- [`compare.test.ts`](../../src/domain/group-sync/compare.test.ts) (Vitest,
+  10 tests) covers matching fields, per-field mismatches, empty core values,
+  ObjectId-vs-string organisation, absent optional fields, every copy status
+  (`UP_TO_DATE` / `OUT_OF_DATE` / `MISSING` / `ERROR`), `updatedAt` conversion,
+  the summary counts, and the per-copy field config/projection.
+
+Run the ACL tests on their own:
+
+```bash
+npx vitest run src/domain/group-sync
+```
+
+### Pre-existing test-runner mismatch
+
+`npx vitest run` (all files) also picks up three older `node:test` suites
+(`src/domain/configuration/resolve.test.ts`,
+`src/domain/third-party-connector/map.test.ts`,
+`src/server/hikvision/parse.test.ts`). They are written for `node --test`, so
+Vitest reports "No test suite found" for them. This predates the ACL work and
+is unrelated; the Vitest-style suites (including this phase's) pass.
+
+## 9. Verification
 
 Run after each phase:
 
@@ -192,16 +217,17 @@ Run after each phase:
 npx next typegen      # regenerate typed routes after adding a page
 npm run typecheck
 npm run lint
-npm test --if-present # unit tests are Vitest; use `npx vitest run` today
+npx vitest run        # full suite; see the pre-existing node:test note above
 npm run build         # Phase 6 / before merging a route change
 ```
 
-## 9. Open decisions / known limitations
+## 10. Open decisions / known limitations
 
 1. **Sync copies:** decided — employee + analytics + opensearch. `rdat`/`fatigue`
    subsets are left out to avoid expected `MISSING` noise.
-2. **"Validate group sync" scope:** copy comparison (planned), membership
-   integrity, or both.
+2. **"Validate group sync" scope:** copy comparison is implemented; a
+   membership-integrity card is still open (orphaned `usergroups`, missing
+   user/group targets, org mismatch).
 3. **Membership kinds:** the member table defaults to `USER`; `JOB_ROLE` is
    available through the filter. Decide whether `JOB_ROLE` should be shown by
    default anywhere.
@@ -210,7 +236,7 @@ npm run build         # Phase 6 / before merging a route change
 5. **Docs drift:** older architecture docs still describe flat routes and the
    legacy data layer. This file describes the current ACL implementation.
 
-## 10. Branch history
+## 11. Branch history
 
 | Branch | Commit | Contents |
 | --- | --- | --- |
@@ -218,4 +244,5 @@ npm run build         # Phase 6 / before merging a route change
 | `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` (merged `1c925d8`) | Phase 2 — routes/pages/UI + this doc |
 | `feat/acl-groups-phase-3-worker-card` | `792ecec` (merged `d82fca0`) | Phase 3 — worker profile groups card |
 | `feat/acl-groups-phase-4-find-by-worker` | `01e0093` (merged `5bf29f2`) | Phase 4 — find groups by worker |
-| `feat/acl-groups-phase-5-sync` | — | Phase 5 — group sync validation |
+| `feat/acl-groups-phase-5-sync` | `4f6f68b` (merged `b0fe0ea`) | Phase 5 — group sync validation |
+| `feat/acl-groups-phase-6-tests` | — | Phase 6 — unit tests + full checks |
