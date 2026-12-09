@@ -1,0 +1,169 @@
+# ACL / User Groups — Dev Notes
+
+Living notes for the ACL/User Groups work: what the data actually looks like,
+what has been built, and what is still planned. Update this file as each
+phase lands.
+
+## 1. What "group" means here
+
+There are three different things in the database that are easy to confuse:
+
+| Concept | Collection | Meaning |
+| --- | --- | --- |
+| **ACL group definition** | `dtvd_core.groups` | The real group: `name`, `kind`, `include`, `organization`, `key`, `description`. Source of truth (~1188 rows in QA). |
+| **Employee copy of a group** | `dtvd_employee.groups` | A copy of the same row (`_id` is shared). This is the `employee >> groups` tree. |
+| **Group membership** | `dtvd_employee.usergroups` | Links a worker to a group via `user` → `group`. `kind: "USER"` is real staff membership; `JOB_ROLE` links a role; most other rows are `VISITOR`. |
+
+Other services also hold `groups` copies (`analytics`, `opensearch_v2`, `rdat`,
+`fatigue`, `device`, `iot`, `notification`). They share the `_id`, but store
+different fields:
+
+- `analytics`, `fatigue`: no `kind` / `include`.
+- `rdat`: `organization` is a **string**, not an ObjectId.
+- `rdat` (~696) and `fatigue` (~1136) hold subsets of the full ~1188 groups.
+
+The UI reads the **source of truth** (`dtvd_core.groups`) for display; the
+copies are what the sync check compares against it.
+
+## 2. Current status
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | Domain reads (`src/domain/groups.ts`) | Done — on `main` |
+| 2 | Routes, pages, group/member tables, sidebar nav | Done — `feat/acl-groups-phase-2-routes` |
+| 3 | Worker profile "Groups" card | Planned |
+| 4 | "Find groups by worker" interactive lookup | Planned |
+| 5 | Group sync validation (core → service copies) | Planned |
+| 6 | Unit tests + `lint` / `typecheck` / `build` | Planned |
+
+## 3. Phase 1 — domain reads
+
+**File:** [`src/domain/groups.ts`](../../src/domain/groups.ts) (server-only, read-only).
+
+| Function | Purpose |
+| --- | --- |
+| `listGroupsPage(orgId, cursor, query)` | Keyset page of groups, sorted by name. `orgId = 'all'` lists every org; `query` searches the name. Returns `GroupRow`s with org name + member count. |
+| `groupOrganisationFacets()` | Every org that owns groups, with its group count (the category filter). |
+| `getGroupDetail(orgId, groupId)` | One group scoped to its org; wrong-org ids return `null`. |
+| `listGroupMembersPage(groupId, cursor, kind)` | Paged memberships, default `kind: 'USER'`; hydrates worker name/status/employee ID. |
+| `listGroupsForWorker(workerId)` | Worker → groups: `usergroups` rows for the worker, resolved to core group definitions. |
+| `searchWorkersForGroups(orgId, query)` | Worker lookup: exact id, or name/employee-ID search capped at 10. |
+
+Key rules:
+
+- Uses the shared signed keyset pagination (`keysetPage` from
+  [`cursor.ts`](../../src/domain/database/cursor.ts)). The cursor scope includes
+  the org and search term, so a token cannot be replayed on another filter.
+- Member counts are one `$group` aggregation per page — no N+1 queries.
+- Org names are resolved in one `$in` lookup per page.
+- `assignedBy` exists on production `usergroups` rows but is not declared in the
+  Mongoose schema, so it is not exposed yet.
+
+### Query shapes
+
+```ts
+// Group list
+Group.find({ organization: orgId /* or {} */ })
+     .sort({ name: 1, _id: 1 })          // keyset page
+
+// Category counts
+Group.aggregate([{ $group: { _id: '$organization', count: { $sum: 1 } } }])
+
+// Members of one group
+UserGroup.find({ group: groupId, kind: 'USER' })
+User.find({ _id: { $in: userIds } })
+
+// Groups for one worker
+UserGroup.find({ user: workerId, kind: 'USER' })
+Group.find({ _id: { $in: groupIds } })
+```
+
+## 4. Phase 2 — routes and pages
+
+| Route | File | What it does |
+| --- | --- | --- |
+| `/dashboard/groups` | [`src/app/dashboard/groups/page.tsx`](../../src/app/dashboard/groups/page.tsx) | All groups, name search, organisation filter, pager |
+| `/dashboard/[orgId]/groups` | [`src/app/dashboard/[orgId]/groups/page.tsx`](../../src/app/dashboard/[orgId]/groups/page.tsx) | One organisation's groups |
+| `/dashboard/[orgId]/groups/[groupId]` | [`src/app/dashboard/[orgId]/groups/[groupId]/page.tsx`](../../src/app/dashboard/[orgId]/groups/[groupId]/page.tsx) | Group fields + member table (staff / job-role toggle) |
+
+Route helpers are centralised in [`src/lib/routes.ts`](../../src/lib/routes.ts):
+`routes.groups()`, `routes.orgGroups(orgId)`, `routes.group(orgId, groupId)`.
+
+Components:
+
+- [`group-tables.tsx`](../../src/components/dashboard/group-tables.tsx) —
+  `GroupTable`, `GroupMembersTable` (server, presentational).
+- [`group-filters.tsx`](../../src/components/dashboard/group-filters.tsx) —
+  GET-based search/org filter and membership-kind filter. Plain HTML forms, so
+  they work before any client JS loads.
+- Sidebar entry "Access Groups" added in
+  [`dashboard-sidebar.tsx`](../../src/components/dashboard/dashboard-sidebar.tsx).
+
+Behaviour notes:
+
+- Group rows link to the group detail page; the organisation column links to
+  that org's group list.
+- Members default to real staff memberships (`kind: 'USER'`); the dropdown
+  switches to `JOB_ROLE`.
+- 10 rows per page, with prev/next via the shared `Pager`.
+
+## 5. Phase 5 — group sync validation (planned)
+
+This follows the existing worker-sync pattern rather than inventing a new one.
+
+- Source of truth: `dtvd_core.groups`, keyed by `_id`.
+- Copies: `dtvd_employee.groups` first (the `employee >> groups` copy), then
+  optionally `analytics` / `opensearch_v2`. `rdat` and `fatigue` hold subsets,
+  so they would report many `MISSING` rows by design.
+- Planned files:
+  - `src/domain/database/models/group-copies.ts` — loose model on collection
+    `groups`, one per database.
+  - `src/domain/group-sync/copies.ts` — per-copy field config (each service
+    stores different fields).
+  - `src/domain/group-sync/compare.ts` — pure field comparison; unit tested.
+  - `src/domain/group-sync/check.ts` — read core group + copies, `Promise.allSettled`.
+  - `src/actions/group-sync-check.ts` — `'use server'` wrapper.
+  - A "Check sync" card on the group detail page, reusing the worker-sync UI
+    parts (`sync-section-parts.tsx`).
+- Result states: `UP_TO_DATE`, `OUT_OF_DATE` (with field/value pairs),
+  `MISSING` (copy has no row with that `_id`), `ERROR` (read failed).
+- Never compare audit fields (`updatedAt`, `updatedBy`, `_version`, `__v`,
+  `schemaVersion`, `meta`, `createdBy`); each service writes its own.
+
+An optional second card (decision still open): membership integrity — orphaned
+`usergroups` rows, missing user/group targets, or an organisation mismatch
+between the group and its membership rows.
+
+## 6. Verification
+
+Run after each phase:
+
+```bash
+npx next typegen      # regenerate typed routes after adding a page
+npm run typecheck
+npm run lint
+npm test --if-present # unit tests are Vitest; use `npx vitest run` today
+npm run build         # Phase 6 / before merging a route change
+```
+
+## 7. Open decisions / known limitations
+
+1. **Sync copies:** employee only, or employee + analytics + opensearch?
+   `rdat`/`fatigue` subsets will produce `MISSING` noise.
+2. **"Validate group sync" scope:** copy comparison (planned), membership
+   integrity, or both.
+3. **Membership kinds:** the member table defaults to `USER`; `JOB_ROLE` is
+   available through the filter. Decide whether `JOB_ROLE` should be shown by
+   default anywhere.
+4. **`assignedBy`:** present in production `usergroups` but not in the Mongoose
+   schema, so it is currently not displayed.
+5. **Docs drift:** older architecture docs still describe flat routes and the
+   legacy data layer. This file describes the current ACL implementation.
+
+## 8. Branch history
+
+| Branch | Commit | Contents |
+| --- | --- | --- |
+| `main` | `3699949` | Phase 1 — domain reads |
+| `feat/acl-groups-phase-2-routes` | `d8d94fb` | Phase 2 — routes/pages/UI |
+| `feat/acl-groups-phase-3-worker-card` (next) | — | Phase 3 — worker profile groups card |
