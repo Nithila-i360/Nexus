@@ -33,7 +33,7 @@ copies are what the sync check compares against it.
 | 2 | Routes, pages, group/member tables, sidebar nav | Done — `feat/acl-groups-phase-2-routes` |
 | 3 | Worker profile "Groups" card | Done — `feat/acl-groups-phase-3-worker-card` |
 | 4 | "Find groups by worker" interactive lookup | Done — `feat/acl-groups-phase-4-find-by-worker` |
-| 5 | Group sync validation (core → service copies) | Planned |
+| 5 | Group sync validation (core → service copies) | Done — `feat/acl-groups-phase-5-sync` |
 | 6 | Unit tests + `lint` / `typecheck` / `build` | Planned |
 
 ## 3. Phase 1 — domain reads
@@ -137,30 +137,50 @@ The global groups page now has a "Find groups by worker" card:
 - `searchWorkersForGroups(orgId, query)` now accepts `orgId = 'all'` to search
   every organisation and returns each worker's organisation name/id.
 
-## 7. Phase 5 — group sync validation (planned)
+## 7. Phase 5 — group sync validation
 
-This follows the existing worker-sync pattern rather than inventing a new one.
+Compares the core group definition (`dtvd_core.groups`) with each service's
+copy by `_id`, on demand from the group detail page. It mirrors the worker-sync
+framework (`domain/worker-sync/`).
 
-- Source of truth: `dtvd_core.groups`, keyed by `_id`.
-- Copies: `dtvd_employee.groups` first (the `employee >> groups` copy), then
-  optionally `analytics` / `opensearch_v2`. `rdat` and `fatigue` hold subsets,
-  so they would report many `MISSING` rows by design.
-- Planned files:
-  - `src/domain/database/models/group-copies.ts` — loose model on collection
-    `groups`, one per database.
-  - `src/domain/group-sync/copies.ts` — per-copy field config (each service
-    stores different fields).
-  - `src/domain/group-sync/compare.ts` — pure field comparison; unit tested.
-  - `src/domain/group-sync/check.ts` — read core group + copies, `Promise.allSettled`.
-  - `src/actions/group-sync-check.ts` — `'use server'` wrapper.
-  - A "Check sync" card on the group detail page, reusing the worker-sync UI
-    parts (`sync-section-parts.tsx`).
+Files:
+
+- [`src/domain/database/models/group-copies.ts`](../../src/domain/database/models/group-copies.ts)
+  — loose model on collection `groups`, registered once per database.
+- [`src/domain/group-sync/compare.ts`](../../src/domain/group-sync/compare.ts)
+  — pure field comparison (`compareGroupCopy`, `checkGroupCopies`), no DB
+  imports, ready for unit tests.
+- [`src/domain/group-sync/copies.ts`](../../src/domain/group-sync/copies.ts)
+  — per-copy field config; `rdat`/`fatigue` are intentionally excluded (subsets,
+  plus different field sets).
+- [`src/domain/group-sync/check.ts`](../../src/domain/group-sync/check.ts)
+  — reads the org-scoped core group, then every copy in parallel with
+  `Promise.allSettled`.
+- [`src/actions/group-sync-check.ts`](../../src/actions/group-sync-check.ts)
+  — `'use server'` wrapper guarded by `requireActiveDatabaseConnection()`.
+- [`group-sync-card.tsx`](../../src/components/dashboard/group-sync/group-sync-card.tsx)
+  — client card on the group detail page: run on demand, overall badges, one
+  expandable row per copy.
+
+Copies compared:
+
+| Copy | Database | Fields |
+| --- | --- | --- |
+| Employee | `dtvd_employee` | name, kind, include, organisation, key, description |
+| Analytics | `dtvd_analytics` | name, organisation, key, description (no kind/include) |
+| OpenSearch | `dtvd_opensearch_v2` | name, kind, include, organisation, key, description |
+
+Behaviour:
+
+- Values compare as trimmed text; an empty core value is skipped, and an empty
+  / missing copy value shows as a mismatch with `—`.
 - Result states: `UP_TO_DATE`, `OUT_OF_DATE` (with field/value pairs),
   `MISSING` (copy has no row with that `_id`), `ERROR` (read failed).
-- Never compare audit fields (`updatedAt`, `updatedBy`, `_version`, `__v`,
-  `schemaVersion`, `meta`, `createdBy`); each service writes its own.
+- Audit fields (`updatedAt`, `updatedBy`, `_version`, `__v`, `schemaVersion`,
+  `meta`, `createdBy`) are never compared; only the copy's `updatedAt` is
+  shown.
 
-An optional second card (decision still open): membership integrity — orphaned
+A second card (decision still open): membership integrity — orphaned
 `usergroups` rows, missing user/group targets, or an organisation mismatch
 between the group and its membership rows.
 
@@ -178,8 +198,8 @@ npm run build         # Phase 6 / before merging a route change
 
 ## 9. Open decisions / known limitations
 
-1. **Sync copies:** employee only, or employee + analytics + opensearch?
-   `rdat`/`fatigue` subsets will produce `MISSING` noise.
+1. **Sync copies:** decided — employee + analytics + opensearch. `rdat`/`fatigue`
+   subsets are left out to avoid expected `MISSING` noise.
 2. **"Validate group sync" scope:** copy comparison (planned), membership
    integrity, or both.
 3. **Membership kinds:** the member table defaults to `USER`; `JOB_ROLE` is
@@ -197,4 +217,5 @@ npm run build         # Phase 6 / before merging a route change
 | `main` | `3699949` | Phase 1 — domain reads |
 | `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` (merged `1c925d8`) | Phase 2 — routes/pages/UI + this doc |
 | `feat/acl-groups-phase-3-worker-card` | `792ecec` (merged `d82fca0`) | Phase 3 — worker profile groups card |
-| `feat/acl-groups-phase-4-find-by-worker` | — | Phase 4 — find groups by worker |
+| `feat/acl-groups-phase-4-find-by-worker` | `01e0093` (merged `5bf29f2`) | Phase 4 — find groups by worker |
+| `feat/acl-groups-phase-5-sync` | — | Phase 5 — group sync validation |

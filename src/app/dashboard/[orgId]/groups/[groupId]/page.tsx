@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { PageTitle } from '@/components/dashboard/dashboard-page-title';
 import { DetailCard } from '@/components/dashboard/details';
 import { GroupMemberKindFilter } from '@/components/dashboard/group-filters';
+import { GroupSyncCard } from '@/components/dashboard/group-sync/group-sync-card';
 import { GroupMembersTable } from '@/components/dashboard/group-tables';
 import { Pager } from '@/components/dashboard/pager';
 import { getOrganisation } from '@/domain/organisations';
@@ -77,6 +78,11 @@ export default async function GroupDetailPage({
           { label: 'Updated', value: formatDateTime(group.updatedAt) },
         ]}
       />
+
+      <section>
+        <h2 className="mb-3 font-heading text-lg font-semibold">Sync</h2>
+        <GroupSyncCard orgId={orgId} groupId={groupId} />
+      </section>
 
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
