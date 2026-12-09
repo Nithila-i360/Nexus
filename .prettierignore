@@ -1,0 +1,7 @@
+node_modules
+.next
+.next-stale-ignore
+out
+build
+coverage
+package-lock.json

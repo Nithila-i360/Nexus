@@ -1,0 +1,11 @@
+.git
+.github
+.husky
+.next
+node_modules
+coverage
+*.log
+*.tsbuildinfo
+.env*
+!.env.example
+pnpm-lock.yaml
