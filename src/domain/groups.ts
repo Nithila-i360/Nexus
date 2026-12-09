@@ -78,6 +78,8 @@ export interface GroupWorkerOption {
   fullName: string;
   employeeID: string | null;
   status: string;
+  organizationId: string;
+  organizationName: string;
 }
 
 /** One organisation bucket for the group list's category filter. */
@@ -346,18 +348,19 @@ export const listGroupsForWorker = cache(
 /**
  * Worker lookup for "find groups by worker": an exact worker id, or a name /
  * employee-ID search capped at 10 so the user can pick the right person.
+ * `orgId === 'all'` searches every organisation; any other value must be a
+ * valid org id.
  */
 export const searchWorkersForGroups = cache(
   async (orgId: string, query: string): Promise<GroupWorkerOption[]> => {
-    if (!isObjectId(orgId)) return [];
+    const scoped = orgId !== 'all';
+    if (scoped && !isObjectId(orgId)) return [];
 
     const trimmed = query.trim().slice(0, 120);
     if (!trimmed) return [];
 
-    const filter: Record<string, unknown> = {
-      organization: orgId,
-      type: WORKER_TYPE,
-    };
+    const filter: Record<string, unknown> = { type: WORKER_TYPE };
+    if (scoped) filter.organization = orgId;
     if (isObjectId(trimmed)) {
       filter._id = trimmed;
     } else {
@@ -369,17 +372,25 @@ export const searchWorkersForGroups = cache(
 
     const rows = await employeeDatabaseModel('User')
       .find(filter)
-      .select('fullName employeeID status')
+      .select('fullName employeeID status organization')
       .sort({ fullName: 1, _id: 1 })
       .limit(10)
       .lean()
       .exec();
+    const names = await organisationNames(
+      rows.map((row) => row.organization?.toString() ?? ''),
+    );
 
-    return rows.map((row) => ({
-      id: row._id.toString(),
-      fullName: row.fullName,
-      employeeID: row.employeeID ?? null,
-      status: row.status,
-    }));
+    return rows.map((row) => {
+      const organizationId = row.organization?.toString() ?? '';
+      return {
+        id: row._id.toString(),
+        fullName: row.fullName,
+        employeeID: row.employeeID ?? null,
+        status: row.status,
+        organizationId,
+        organizationName: names.get(organizationId) ?? '—',
+      };
+    });
   },
 );

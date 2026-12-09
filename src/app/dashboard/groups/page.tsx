@@ -2,6 +2,7 @@ import { ShieldCheck } from 'lucide-react';
 import { PageTitle } from '@/components/dashboard/dashboard-page-title';
 import { GroupFilters } from '@/components/dashboard/group-filters';
 import { GroupTable } from '@/components/dashboard/group-tables';
+import { GroupWorkerLookup } from '@/components/dashboard/group-worker-lookup';
 import { Pager } from '@/components/dashboard/pager';
 import { groupOrganisationFacets, listGroupsPage } from '@/domain/groups';
 import { routes } from '@/lib/routes';
@@ -21,6 +22,11 @@ export default async function GroupsPage({
     listGroupsPage(org, param(query.cursor), q),
   ]);
 
+  // Keep the lookup's org select in sync with the list filter, falling back
+  // to "all" if the URL carries an org that no longer owns groups.
+  const lookupOrg =
+    org === 'all' || facets.some((facet) => facet.id === org) ? org : 'all';
+
   return (
     <div className="space-y-6">
       <PageTitle
@@ -28,6 +34,7 @@ export default async function GroupsPage({
         title="Access groups"
         description="Every ACL group, with the organisation that owns it."
       />
+      <GroupWorkerLookup orgs={facets} defaultOrg={lookupOrg} />
       <GroupFilters
         orgs={facets}
         org={org}
