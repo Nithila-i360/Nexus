@@ -1,0 +1,385 @@
+import 'server-only';
+import { cache } from 'react';
+import { Types } from 'mongoose';
+import {
+  coreDatabaseModel,
+  type GroupDoc,
+} from '@/domain/database/models/core';
+import {
+  employeeDatabaseModel,
+  type UserGroupDoc,
+} from '@/domain/database/models/employee';
+import { isObjectId } from '@/domain/database/ids';
+import { idString } from '@/domain/database/normalize';
+import {
+  EMPTY_PAGE,
+  keysetPage,
+  PAGE_SIZE,
+  type KeysetPage,
+} from '@/domain/database/cursor';
+import { WORKER_TYPE } from '@/domain/workers';
+
+/**
+ * ACL/User Groups reads.
+ *
+ * The group *definition* lives in `dtvd_core.groups` (the source of truth);
+ * `dtvd_employee.groups` is a copy of the same rows. Membership lives in
+ * `dtvd_employee.usergroups`, where `kind === 'USER'` is real staff
+ * membership (most other rows are `VISITOR`/`JOB_ROLE`). This module only
+ * reads; the copy comparison lives in `domain/group-sync`.
+ */
+
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A group row as sent to the client; plain values only. */
+export interface GroupRow {
+  id: string;
+  name: string;
+  kind: string;
+  include: string;
+  key: string | null;
+  description: string | null;
+  organizationId: string;
+  organizationName: string;
+  memberCount: number;
+}
+
+export type GroupDetail = GroupRow & {
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+/** One row of a group's member table. */
+export interface GroupMemberRow {
+  id: string;
+  userId: string | null;
+  fullName: string;
+  status: string | null;
+  employeeID: string | null;
+  kind: string;
+  createdAt: string | null;
+}
+
+/** A group as shown on a worker's profile. */
+export interface WorkerGroupRow {
+  id: string;
+  name: string;
+  kind: string;
+  include: string;
+  key: string | null;
+  organizationId: string;
+  organizationName: string;
+}
+
+/** A worker search hit for the "find groups by worker" lookup. */
+export interface GroupWorkerOption {
+  id: string;
+  fullName: string;
+  employeeID: string | null;
+  status: string;
+}
+
+/** One organisation bucket for the group list's category filter. */
+export interface GroupOrganisationFacet {
+  id: string;
+  name: string;
+  count: number;
+}
+
+/** `usergroups.kind` values the UI can filter on. */
+export type GroupMemberKind = 'USER' | 'JOB_ROLE';
+
+const isoOf = (value: Date | string | null | undefined) =>
+  value instanceof Date
+    ? value.toISOString()
+    : typeof value === 'string'
+      ? value
+      : null;
+
+/** Organisation `_id` → `name`, one query for a whole page of groups. */
+async function organisationNames(ids: string[]) {
+  const unique = [...new Set(ids.filter(isObjectId))];
+  if (!unique.length) return new Map<string, string>();
+  const rows = await coreDatabaseModel('Organisation')
+    .find({ _id: { $in: unique } })
+    .select('name')
+    .lean()
+    .exec();
+  return new Map(rows.map((row) => [row._id.toString(), row.name]));
+}
+
+/** Member counts for a page of groups, one aggregation instead of N queries. */
+async function memberCounts(groupIds: string[]) {
+  const ids = groupIds.filter(isObjectId).map((id) => new Types.ObjectId(id));
+  if (!ids.length) return new Map<string, number>();
+  const rows = await employeeDatabaseModel('UserGroup')
+    .aggregate<{ _id: Types.ObjectId; count: number }>([
+      { $match: { group: { $in: ids }, kind: 'USER' } },
+      { $group: { _id: '$group', count: { $sum: 1 } } },
+    ])
+    .exec();
+  return new Map(rows.map((row) => [row._id.toString(), row.count]));
+}
+
+function toRow(
+  group: GroupDoc,
+  organizationName: string,
+  memberCount: number,
+): GroupRow {
+  return {
+    id: group._id.toString(),
+    name: group.name,
+    kind: group.kind,
+    include: group.include,
+    key: group.key ?? null,
+    description: group.description ?? null,
+    organizationId: group.organization?.toString() ?? '',
+    organizationName,
+    memberCount,
+  };
+}
+
+/**
+ * One page of ACL groups, sorted by name. `orgId === 'all'` lists every
+ * organisation; `query` filters the group name. The cursor scope includes
+ * both, so a token from one filter can't be replayed on another.
+ */
+export const listGroupsPage = cache(
+  async (
+    orgId: string,
+    cursor: string | null,
+    query: string,
+  ): Promise<KeysetPage<GroupRow>> => {
+    const scoped = orgId !== 'all';
+    if (scoped && !isObjectId(orgId)) return EMPTY_PAGE;
+
+    const search = escapeRegex(query.trim().slice(0, 120));
+    const filters: Record<string, unknown>[] = [];
+    if (scoped) filters.push({ organization: orgId });
+    if (search) filters.push({ name: { $regex: search, $options: 'i' } });
+
+    const page = await keysetPage<GroupDoc>(
+      coreDatabaseModel('Group'),
+      filters.length ? { $and: filters } : {},
+      {
+        field: 'name',
+        scope: `groups:${scoped ? orgId : 'all'}:${search}`,
+        cursor,
+        limit: PAGE_SIZE,
+      },
+    );
+
+    const [names, counts] = await Promise.all([
+      organisationNames(
+        page.items.map((group) => group.organization?.toString() ?? ''),
+      ),
+      memberCounts(page.items.map((group) => group._id.toString())),
+    ]);
+
+    return {
+      ...page,
+      items: page.items.map((group) =>
+        toRow(
+          group,
+          names.get(group.organization?.toString() ?? '') ?? '—',
+          counts.get(group._id.toString()) ?? 0,
+        ),
+      ),
+    };
+  },
+);
+
+/** Every organisation that owns groups, with its group count. */
+export const groupOrganisationFacets = cache(
+  async (): Promise<GroupOrganisationFacet[]> => {
+    const rows = await coreDatabaseModel('Group')
+      .aggregate<{ _id: Types.ObjectId; count: number }>([
+        { $group: { _id: '$organization', count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+      ])
+      .exec();
+    const names = await organisationNames(
+      rows.map((row) => row._id?.toString() ?? ''),
+    );
+    return rows
+      .filter((row) => row._id)
+      .map((row) => ({
+        id: row._id.toString(),
+        name: names.get(row._id.toString()) ?? '—',
+        count: row.count,
+      }));
+  },
+);
+
+/** One group, scoped to its org so a wrong-org id in the URL is `null`. */
+export const getGroupDetail = cache(
+  async (
+    orgId: string,
+    groupId: string,
+  ): Promise<GroupDetail | null> => {
+    if (!isObjectId(orgId) || !isObjectId(groupId)) return null;
+    const group = await coreDatabaseModel('Group')
+      .findOne({ _id: groupId, organization: orgId })
+      .lean()
+      .exec();
+    if (!group) return null;
+
+    const [names, counts] = await Promise.all([
+      organisationNames([orgId]),
+      memberCounts([groupId]),
+    ]);
+
+    return {
+      ...toRow(group, names.get(orgId) ?? '—', counts.get(groupId) ?? 0),
+      createdAt: isoOf(group.createdAt),
+      updatedAt: isoOf(group.updatedAt),
+    };
+  },
+);
+
+/**
+ * One page of a group's memberships. Defaults to real staff membership
+ * (`kind: 'USER'`); `JOB_ROLE` rows are available via the filter. The page
+ * sorts on `_id` because `usergroups.fullName` is a denormalized snapshot
+ * that may be missing on older rows.
+ */
+export const listGroupMembersPage = cache(
+  async (
+    groupId: string,
+    cursor: string | null,
+    kind: GroupMemberKind,
+  ): Promise<KeysetPage<GroupMemberRow>> => {
+    if (!isObjectId(groupId)) return EMPTY_PAGE;
+
+    const page = await keysetPage<UserGroupDoc>(
+      employeeDatabaseModel('UserGroup'),
+      { group: groupId, kind },
+      {
+        field: '_id',
+        scope: `group-members:${groupId}:${kind}`,
+        cursor,
+        limit: PAGE_SIZE,
+      },
+    );
+
+    const userIds = [
+      ...new Set(
+        page.items
+          .map((row) => idString(row.user))
+          .filter((id): id is string => !!id),
+      ),
+    ];
+    const users = userIds.length
+      ? await employeeDatabaseModel('User')
+          .find({ _id: { $in: userIds } })
+          .select('fullName status employeeID')
+          .lean()
+          .exec()
+      : [];
+    const byId = new Map(users.map((user) => [user._id.toString(), user]));
+
+    return {
+      ...page,
+      items: page.items.map((row): GroupMemberRow => {
+        const userId = idString(row.user);
+        const user = userId ? byId.get(userId) : undefined;
+        return {
+          id: row._id.toString(),
+          userId: userId ?? null,
+          // The membership row's snapshot is the fallback for missing users.
+          fullName: user?.fullName ?? row.fullName ?? 'Unnamed worker',
+          status: user?.status ?? null,
+          employeeID: user?.employeeID ?? null,
+          kind: row.kind,
+          createdAt: isoOf(row.createdAt),
+        };
+      }),
+    };
+  },
+);
+
+/**
+ * A worker's `USER` group memberships, resolved to the core group
+ * definitions. A worker normally has a handful, so this is unpaginated.
+ */
+export const listGroupsForWorker = cache(
+  async (workerId: string): Promise<WorkerGroupRow[]> => {
+    if (!isObjectId(workerId)) return [];
+
+    const memberships = await employeeDatabaseModel('UserGroup')
+      .find({ user: workerId, kind: 'USER' })
+      .select('group')
+      .lean()
+      .exec();
+    const groupIds = [
+      ...new Set(
+        memberships
+          .map((row) => idString(row.group))
+          .filter((id): id is string => !!id),
+      ),
+    ];
+    if (!groupIds.length) return [];
+
+    const groups = await coreDatabaseModel('Group')
+      .find({ _id: { $in: groupIds } })
+      .sort({ name: 1, _id: 1 })
+      .lean()
+      .exec();
+    const names = await organisationNames(
+      groups.map((group) => group.organization?.toString() ?? ''),
+    );
+
+    return groups.map((group): WorkerGroupRow => ({
+      id: group._id.toString(),
+      name: group.name,
+      kind: group.kind,
+      include: group.include,
+      key: group.key ?? null,
+      organizationId: group.organization?.toString() ?? '',
+      organizationName:
+        names.get(group.organization?.toString() ?? '') ?? '—',
+    }));
+  },
+);
+
+/**
+ * Worker lookup for "find groups by worker": an exact worker id, or a name /
+ * employee-ID search capped at 10 so the user can pick the right person.
+ */
+export const searchWorkersForGroups = cache(
+  async (orgId: string, query: string): Promise<GroupWorkerOption[]> => {
+    if (!isObjectId(orgId)) return [];
+
+    const trimmed = query.trim().slice(0, 120);
+    if (!trimmed) return [];
+
+    const filter: Record<string, unknown> = {
+      organization: orgId,
+      type: WORKER_TYPE,
+    };
+    if (isObjectId(trimmed)) {
+      filter._id = trimmed;
+    } else {
+      const search = escapeRegex(trimmed);
+      filter.$or = ['fullName', 'employeeID'].map((field) => ({
+        [field]: { $regex: search, $options: 'i' },
+      }));
+    }
+
+    const rows = await employeeDatabaseModel('User')
+      .find(filter)
+      .select('fullName employeeID status')
+      .sort({ fullName: 1, _id: 1 })
+      .limit(10)
+      .lean()
+      .exec();
+
+    return rows.map((row) => ({
+      id: row._id.toString(),
+      fullName: row.fullName,
+      employeeID: row.employeeID ?? null,
+      status: row.status,
+    }));
+  },
+);
