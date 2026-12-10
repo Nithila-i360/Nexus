@@ -10,8 +10,8 @@ There are three different things in the database that are easy to confuse:
 
 | Concept | Collection | Meaning |
 | --- | --- | --- |
-| **ACL group definition** | `dtvd_core.groups` | The real group: `name`, `kind`, `include`, `organization`, `key`, `description`. Source of truth (~1188 rows in QA). |
-| **Employee copy of a group** | `dtvd_employee.groups` | A copy of the same row (`_id` is shared). This is the `employee >> groups` tree. |
+| **ACL group definition (sync source)** | `dtvd_core.groups` | The real group: `name`, `kind`, `include`, `organization`, `key`, `description`. Source of truth used by the sync check (~1188 rows in QA). |
+| **Employee copy — portal display source** | `dtvd_employee.groups` | The employee service's copy of the same row (`_id` is shared). The portal reads group definitions from here. |
 | **Group membership** | `dtvd_employee.usergroups` | Links a worker to a group via `user` → `group`. Each row carries a `kind` (`USER`, `VISITOR`, … depending on the environment); the UI reads the real kinds from the database. |
 
 Other services also hold `groups` copies (`analytics`, `opensearch_v2`, `rdat`,
@@ -22,8 +22,9 @@ different fields:
 - `rdat`: `organization` is a **string**, not an ObjectId.
 - `rdat` (~696) and `fatigue` (~1136) hold subsets of the full ~1188 groups.
 
-The UI reads the **source of truth** (`dtvd_core.groups`) for display; the
-copies are what the sync check compares against it.
+The portal reads group definitions from the **employee copy**
+(`dtvd_employee.groups`) for display; the sync check still treats
+`dtvd_core.groups` as the source of truth and compares the copies against it.
 
 ## 2. Current status
 
@@ -35,6 +36,8 @@ copies are what the sync check compares against it.
 | 4 | "Find groups by worker" interactive lookup | Done — `feat/acl-groups-phase-4-find-by-worker` |
 | 5 | Group sync validation (core → service copies) | Done — `feat/acl-groups-phase-5-sync` |
 | 6 | Unit tests + `lint` / `typecheck` / `build` | Done — `feat/acl-groups-phase-6-tests` |
+| 7 | DB-driven member-kind filter + "All kinds" | Done — `feat/acl-groups-member-kinds` |
+| 8 | Group display source → `dtvd_employee.groups` | Done — `feat/acl-groups-employee-source` |
 
 ## 3. Phase 1 — domain reads
 
@@ -47,7 +50,7 @@ copies are what the sync check compares against it.
 | `getGroupDetail(orgId, groupId)` | One group scoped to its org; wrong-org ids return `null`. |
 | `listGroupMembersPage(groupId, cursor, kind)` | Paged memberships; `kind` is one `usergroups.kind` value, or `null` for every kind. Hydrates worker name/status/employee ID. |
 | `groupMemberKindFacets(groupId)` | The `usergroups.kind` values present on one group, with counts — drives the member-kind dropdown from real data. |
-| `listGroupsForWorker(workerId)` | Worker → groups: `usergroups` rows for the worker, resolved to core group definitions. |
+| `listGroupsForWorker(workerId)` | Worker → groups: `usergroups` rows for the worker, resolved to the employee group copy. |
 | `searchWorkersForGroups(orgId, query)` | Worker lookup: exact id, or name/employee-ID search capped at 10. |
 
 Key rules:
@@ -63,11 +66,11 @@ Key rules:
 ### Query shapes
 
 ```ts
-// Group list
+// Group list (employee copy)
 Group.find({ organization: orgId /* or {} */ })
      .sort({ name: 1, _id: 1 })          // keyset page
 
-// Category counts
+// Category counts (employee copy)
 Group.aggregate([{ $group: { _id: '$organization', count: { $sum: 1 } } }])
 
 // Members of one group, optionally filtered to one kind
@@ -232,6 +235,22 @@ Branch `feat/acl-groups-member-kinds`.
   the kinds and the member page in parallel; the default is all kinds.
 - The dropdown and pager reset together when the kind changes (GET form).
 
+## 8c. Phase 8 — group display source
+
+Branch `feat/acl-groups-employee-source`.
+
+- [`employee.ts`](../../src/domain/database/models/employee.ts) gains an
+  `EmployeeGroupDoc` / `Group` model for `dtvd_employee.groups` (same fields as
+  core plus `completedCount`).
+- [`groups.ts`](../../src/domain/groups.ts) now reads group definitions from
+  `employeeDatabaseModel('Group')` for the list, org facets, detail and
+  worker-group lookups. Organisation names still come from
+  `dtvd_core.organisations`.
+- The sync check is unchanged: `dtvd_core.groups` remains the source of truth
+  that the employee/analytics/opensearch copies are compared against.
+- Not switched: the organisation overview page (`src/domain/organisations.ts`)
+  and the dashboard "groups" count (`src/domain/overview.ts`) still read core.
+
 ## 9. Verification
 
 Run after each phase:
@@ -261,6 +280,10 @@ npm run build         # Phase 6 / before merging a route change
    schema, so it is currently not displayed.
 5. **Docs drift:** older architecture docs still describe flat routes and the
    legacy data layer. This file describes the current ACL implementation.
+6. **Display source follow-ups:** the ACL group pages read
+   `dtvd_employee.groups`, but the organisation overview (`organisations.ts`)
+   and the dashboard group count (`overview.ts`) still read `dtvd_core.groups`.
+   Switch them too if every group count/list should match the ACL pages.
 
 ## 11. Branch history
 
@@ -273,3 +296,4 @@ npm run build         # Phase 6 / before merging a route change
 | `feat/acl-groups-phase-5-sync` | `4f6f68b` (merged `b0fe0ea`) | Phase 5 — group sync validation |
 | `feat/acl-groups-phase-6-tests` | — | Phase 6 — unit tests + full checks |
 | `feat/acl-groups-member-kinds` | — | Phase 7 — DB-driven member-kind filter + "All kinds" |
+| `feat/acl-groups-employee-source` | — | Phase 8 — group display source → `dtvd_employee.groups` |

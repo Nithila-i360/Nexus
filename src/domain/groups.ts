@@ -1,12 +1,10 @@
 import 'server-only';
 import { cache } from 'react';
 import { Types } from 'mongoose';
-import {
-  coreDatabaseModel,
-  type GroupDoc,
-} from '@/domain/database/models/core';
+import { coreDatabaseModel } from '@/domain/database/models/core';
 import {
   employeeDatabaseModel,
+  type EmployeeGroupDoc,
   type UserGroupDoc,
 } from '@/domain/database/models/employee';
 import { isObjectId } from '@/domain/database/ids';
@@ -22,12 +20,14 @@ import { WORKER_TYPE } from '@/domain/workers';
 /**
  * ACL/User Groups reads.
  *
- * The group *definition* lives in `dtvd_core.groups` (the source of truth);
- * `dtvd_employee.groups` is a copy of the same rows. Membership lives in
+ * Group *definitions* are read from `dtvd_employee.groups` — the employee
+ * service's copy of the core row (same `_id`), which is what the employee
+ * service actually holds. `dtvd_core.groups` remains the sync source of truth
+ * (see `domain/group-sync`). Membership lives in
  * `dtvd_employee.usergroups`, and each membership row carries a `kind`
  * (`USER`, `VISITOR`, …). The member UI filters by whichever kinds the
  * group's rows actually contain, read from the database at request time.
- * This module only reads; the copy comparison lives in `domain/group-sync`.
+ * This module only reads.
  */
 
 const escapeRegex = (value: string) =>
@@ -129,7 +129,7 @@ async function memberCounts(groupIds: string[]) {
 }
 
 function toRow(
-  group: GroupDoc,
+  group: EmployeeGroupDoc,
   organizationName: string,
   memberCount: number,
 ): GroupRow {
@@ -165,8 +165,8 @@ export const listGroupsPage = cache(
     if (scoped) filters.push({ organization: orgId });
     if (search) filters.push({ name: { $regex: search, $options: 'i' } });
 
-    const page = await keysetPage<GroupDoc>(
-      coreDatabaseModel('Group'),
+    const page = await keysetPage<EmployeeGroupDoc>(
+      employeeDatabaseModel('Group'),
       filters.length ? { $and: filters } : {},
       {
         field: 'name',
@@ -199,7 +199,7 @@ export const listGroupsPage = cache(
 /** Every organisation that owns groups, with its group count. */
 export const groupOrganisationFacets = cache(
   async (): Promise<GroupOrganisationFacet[]> => {
-    const rows = await coreDatabaseModel('Group')
+    const rows = await employeeDatabaseModel('Group')
       .aggregate<{ _id: Types.ObjectId; count: number }>([
         { $group: { _id: '$organization', count: { $sum: 1 } } },
         { $sort: { count: -1, _id: 1 } },
@@ -225,7 +225,7 @@ export const getGroupDetail = cache(
     groupId: string,
   ): Promise<GroupDetail | null> => {
     if (!isObjectId(orgId) || !isObjectId(groupId)) return null;
-    const group = await coreDatabaseModel('Group')
+    const group = await employeeDatabaseModel('Group')
       .findOne({ _id: groupId, organization: orgId })
       .lean()
       .exec();
@@ -331,8 +331,8 @@ export const listGroupMembersPage = cache(
 );
 
 /**
- * A worker's `USER` group memberships, resolved to the core group
- * definitions. A worker normally has a handful, so this is unpaginated.
+ * A worker's group memberships, resolved to the employee group copy.
+ * A worker normally has a handful, so this is unpaginated.
  */
 export const listGroupsForWorker = cache(
   async (workerId: string): Promise<WorkerGroupRow[]> => {
@@ -352,7 +352,7 @@ export const listGroupsForWorker = cache(
     ];
     if (!groupIds.length) return [];
 
-    const groups = await coreDatabaseModel('Group')
+    const groups = await employeeDatabaseModel('Group')
       .find({ _id: { $in: groupIds } })
       .sort({ name: 1, _id: 1 })
       .lean()

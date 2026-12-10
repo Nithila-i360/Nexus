@@ -176,6 +176,29 @@ const userGroupSchema = new Schema(
 export type UserGroupDoc = WithId<InferSchemaType<typeof userGroupSchema>>;
 
 /**
+ * The employee service's copy of an ACL group (`groups`), mirrored from
+ * `dtvd_core.groups` with the same `_id`. The portal reads group definitions
+ * from here so it shows what the employee service holds; `completedCount`
+ * exists only on this copy.
+ */
+const employeeGroupSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    kind: { type: String, required: true },
+    include: { type: String, required: true },
+    organization: { type: Schema.Types.ObjectId, required: true },
+    key: String,
+    description: String,
+    completedCount: Number,
+    ...auditFields,
+  },
+  options('groups'),
+);
+export type EmployeeGroupDoc = WithId<
+  WithMeta<InferSchemaType<typeof employeeGroupSchema>>
+>;
+
+/**
  * A worker's access credentials (`accesskeys`): cards, temporary passes,
  * emergency releases and fingerprints. `qr` (token, qrText, imageKey) and
  * `fingerPrintData.encoding` are secrets and deliberately not in this
@@ -215,6 +238,7 @@ export const employeeDatabaseSchemas = {
   Action: actionSchema,
   UserState: userStateSchema,
   UserGroup: userGroupSchema,
+  Group: employeeGroupSchema,
   AccessKey: accessKeySchema,
 } as const;
 
@@ -227,6 +251,7 @@ export interface EmployeeDocMap {
   Action: ActionDoc;
   UserState: UserStateDoc;
   UserGroup: UserGroupDoc;
+  Group: EmployeeGroupDoc;
   AccessKey: AccessKeyDoc;
 }
 export type EmployeeModelName = keyof EmployeeDocMap;
