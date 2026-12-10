@@ -20,7 +20,7 @@ export async function searchWorkersForGroupLookup(
   return searchWorkersForGroups(orgId, query);
 }
 
-/** The selected worker's staff (`kind: 'USER'`) group memberships. */
+/** The selected worker's group memberships (all `usergroups.kind` values). */
 export async function fetchWorkerGroupsForLookup(
   workerId: string,
 ): Promise<WorkerGroupRow[]> {

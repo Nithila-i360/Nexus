@@ -15,9 +15,9 @@ import { listGroupsForWorker } from '@/domain/groups';
 import { routes } from '@/lib/routes';
 
 /**
- * A worker's real staff (`kind: 'USER'`) ACL group memberships. Read-only:
- * membership is managed in the core system, not here. Job-role memberships
- * are intentionally left out; the group detail page can show those.
+ * A worker's ACL group memberships, every `usergroups.kind` included (USER,
+ * VISITOR, … as stored). Read-only: membership is managed in the core system,
+ * not here.
  */
 export async function WorkerGroups({ workerId }: { workerId: string }) {
   const groups = await listGroupsForWorker(workerId);
@@ -36,7 +36,8 @@ export async function WorkerGroups({ workerId }: { workerId: string }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Group</TableHead>
-                <TableHead>Kind</TableHead>
+                <TableHead>Group kind</TableHead>
+                <TableHead>Membership kind</TableHead>
                 <TableHead>Include</TableHead>
                 <TableHead>Key</TableHead>
               </TableRow>
@@ -55,6 +56,19 @@ export async function WorkerGroups({ workerId }: { workerId: string }) {
                   <TableCell>
                     <Badge variant="secondary">{group.kind}</Badge>
                   </TableCell>
+                  <TableCell>
+                    {group.membershipKinds.length ? (
+                      <span className="flex flex-wrap gap-1">
+                        {group.membershipKinds.map((kind) => (
+                          <Badge key={kind} variant="outline">
+                            {kind}
+                          </Badge>
+                        ))}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
                   <TableCell>{group.include || '—'}</TableCell>
                   <TableCell className="font-mono text-xs">
                     {group.key ?? '—'}
@@ -65,7 +79,7 @@ export async function WorkerGroups({ workerId }: { workerId: string }) {
           </Table>
         ) : (
           <EmptyState icon={Users}>
-            No staff group memberships for this worker.
+            No group memberships for this worker.
           </EmptyState>
         )}
       </CardContent>
