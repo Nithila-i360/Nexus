@@ -2,7 +2,7 @@
 
 Living notes for the ACL/User Groups work: what the data actually looks like,
 what has been built, and what is still planned. Update this file as each
-phase lands.
+change lands.
 
 ## 1. What "group" means here
 
@@ -28,7 +28,7 @@ The portal reads group definitions from the **employee copy**
 
 ## 2. Current status
 
-| Phase | Scope | Status |
+| Change | Scope | Status |
 | --- | --- | --- |
 | 1 | Domain reads (`src/domain/groups.ts`) | Done — on `main` |
 | 2 | Routes, pages, group/member tables, sidebar nav | Done — `feat/acl-groups-phase-2-routes` |
@@ -41,7 +41,7 @@ The portal reads group definitions from the **employee copy**
 | 9 | Worker card + find-by-worker show all kinds | Done — `feat/acl-groups-worker-all-kinds` |
 | 10 | Group member counts include all kinds | Done — `feat/acl-groups-member-counts` |
 
-## 3. Phase 1 — domain reads
+## 3. Change 1 — domain reads
 
 **File:** [`src/domain/groups.ts`](../../src/domain/groups.ts) (server-only, read-only).
 
@@ -90,7 +90,7 @@ UserGroup.find({ user: workerId, kind: 'USER' })
 Group.find({ _id: { $in: groupIds } })
 ```
 
-## 4. Phase 2 — routes and pages
+## 4. Change 2 — routes and pages
 
 | Route | File | What it does |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ Behaviour notes:
   from the database — nothing is hardcoded.
 - 10 rows per page, with prev/next via the shared `Pager`.
 
-## 5. Phase 3 — worker profile groups card
+## 5. Change 3 — worker profile groups card
 
 The worker detail page shows the worker's group memberships (every
 `usergroups.kind`), read from `dtvd_employee.usergroups` and resolved to the
@@ -135,7 +135,7 @@ employee group copy.
   and the membership kind(s) linking the worker to it; the card shows an empty
   state when the worker has no memberships.
 
-## 6. Phase 4 — find groups by worker
+## 6. Change 4 — find groups by worker
 
 The global groups page now has a "Find groups by worker" card:
 
@@ -150,7 +150,7 @@ The global groups page now has a "Find groups by worker" card:
 - `searchWorkersForGroups(orgId, query)` now accepts `orgId = 'all'` to search
   every organisation and returns each worker's organisation name/id.
 
-## 7. Phase 5 — group sync validation
+## 7. Change 5 — group sync validation
 
 Compares the core group definition (`dtvd_core.groups`) with each service's
 copy by `_id`, on demand from the group detail page. It mirrors the worker-sync
@@ -197,7 +197,7 @@ A second card (decision still open): membership integrity — orphaned
 `usergroups` rows, missing user/group targets, or an organisation mismatch
 between the group and its membership rows.
 
-## 8. Phase 6 — tests and checks
+## 8. Change 6 — tests and checks
 
 `domain/group-sync/compare.ts` is pure and unit tested directly:
 
@@ -220,9 +220,9 @@ npx vitest run src/domain/group-sync
 `src/domain/third-party-connector/map.test.ts`,
 `src/server/hikvision/parse.test.ts`). They are written for `node --test`, so
 Vitest reports "No test suite found" for them. This predates the ACL work and
-is unrelated; the Vitest-style suites (including this phase's) pass.
+is unrelated; the Vitest-style suites (including this change's) pass.
 
-## 8b. Phase 7 — DB-driven member-kind filter
+## 8b. Change 7 — DB-driven member-kind filter
 
 Branch `feat/acl-groups-member-kinds`.
 
@@ -237,7 +237,7 @@ Branch `feat/acl-groups-member-kinds`.
   the kinds and the member page in parallel; the default is all kinds.
 - The dropdown and pager reset together when the kind changes (GET form).
 
-## 8c. Phase 8 — group display source
+## 8c. Change 8 — group display source
 
 Branch `feat/acl-groups-employee-source`.
 
@@ -253,7 +253,7 @@ Branch `feat/acl-groups-employee-source`.
 - Not switched: the organisation overview page (`src/domain/organisations.ts`)
   and the dashboard "groups" count (`src/domain/overview.ts`) still read core.
 
-## 8d. Phase 9 — worker-side all kinds
+## 8d. Change 9 — worker-side all kinds
 
 Branch `feat/acl-groups-worker-all-kinds`.
 
@@ -266,7 +266,7 @@ Branch `feat/acl-groups-worker-all-kinds`.
   show the group's own kind plus a badge per membership kind.
 - Empty-state and helper text no longer say "staff" only.
 
-## 8e. Phase 10 — member counts include all kinds
+## 8e. Change 10 — member counts include all kinds
 
 Branch `feat/acl-groups-member-counts`.
 
@@ -276,14 +276,14 @@ Branch `feat/acl-groups-member-counts`.
 
 ## 9. Verification
 
-Run after each phase:
+Run after each change:
 
 ```bash
 npx next typegen      # regenerate typed routes after adding a page
 npm run typecheck
 npm run lint
 npx vitest run        # full suite; see the pre-existing node:test note above
-npm run build         # Phase 6 / before merging a route change
+npm run build         # Change 6 / before merging a route change
 ```
 
 ## 10. Open decisions / known limitations
@@ -310,13 +310,13 @@ npm run build         # Phase 6 / before merging a route change
 
 | Branch | Commit | Contents |
 | --- | --- | --- |
-| `main` | `3699949` | Phase 1 — domain reads |
-| `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` (merged `1c925d8`) | Phase 2 — routes/pages/UI + this doc |
-| `feat/acl-groups-phase-3-worker-card` | `792ecec` (merged `d82fca0`) | Phase 3 — worker profile groups card |
-| `feat/acl-groups-phase-4-find-by-worker` | `01e0093` (merged `5bf29f2`) | Phase 4 — find groups by worker |
-| `feat/acl-groups-phase-5-sync` | `4f6f68b` (merged `b0fe0ea`) | Phase 5 — group sync validation |
-| `feat/acl-groups-phase-6-tests` | — | Phase 6 — unit tests + full checks |
-| `feat/acl-groups-member-kinds` | — | Phase 7 — DB-driven member-kind filter + "All kinds" |
-| `feat/acl-groups-employee-source` | — | Phase 8 — group display source → `dtvd_employee.groups` |
-| `feat/acl-groups-worker-all-kinds` | — | Phase 9 — worker card + find-by-worker show all kinds |
-| `feat/acl-groups-member-counts` | — | Phase 10 — group member counts include all kinds |
+| `main` | `3699949` | Change 1 — domain reads |
+| `feat/acl-groups-phase-2-routes` | `d8d94fb`, `2c66f06` (merged `1c925d8`) | Change 2 — routes/pages/UI + this doc |
+| `feat/acl-groups-phase-3-worker-card` | `792ecec` (merged `d82fca0`) | Change 3 — worker profile groups card |
+| `feat/acl-groups-phase-4-find-by-worker` | `01e0093` (merged `5bf29f2`) | Change 4 — find groups by worker |
+| `feat/acl-groups-phase-5-sync` | `4f6f68b` (merged `b0fe0ea`) | Change 5 — group sync validation |
+| `feat/acl-groups-phase-6-tests` | `50c98a4` (merged `0d6adbb`) | Change 6 — unit tests + full checks |
+| `feat/acl-groups-member-kinds` | `1874b5f` (merged `08f192d`) | Change 7 — DB-driven member-kind filter + "All kinds" |
+| `feat/acl-groups-employee-source` | `7550ef6` (merged `27dde7a`) | Change 8 — group display source → `dtvd_employee.groups` |
+| `feat/acl-groups-worker-all-kinds` | `2642289` (merged `4055a7e`) | Change 9 — worker card + find-by-worker show all kinds |
+| `feat/acl-groups-member-counts` | `e33efb4` (merged `9ef285d`) | Change 10 — group member counts include all kinds |
