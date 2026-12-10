@@ -43,6 +43,7 @@ export interface GroupRow {
   description: string | null;
   organizationId: string;
   organizationName: string;
+  /** Total membership rows, across every `usergroups.kind` value. */
   memberCount: number;
 }
 
@@ -117,13 +118,13 @@ async function organisationNames(ids: string[]) {
   return new Map(rows.map((row) => [row._id.toString(), row.name]));
 }
 
-/** Member counts for a page of groups, one aggregation instead of N queries. */
+/** Total membership counts for a page of groups, one aggregation per page. */
 async function memberCounts(groupIds: string[]) {
   const ids = groupIds.filter(isObjectId).map((id) => new Types.ObjectId(id));
   if (!ids.length) return new Map<string, number>();
   const rows = await employeeDatabaseModel('UserGroup')
     .aggregate<{ _id: Types.ObjectId; count: number }>([
-      { $match: { group: { $in: ids }, kind: 'USER' } },
+      { $match: { group: { $in: ids } } },
       { $group: { _id: '$group', count: { $sum: 1 } } },
     ])
     .exec();
