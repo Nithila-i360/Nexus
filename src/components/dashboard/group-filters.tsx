@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type {
-  GroupMemberKind,
+  GroupMemberKindFacet,
   GroupOrganisationFacet,
 } from '@/domain/groups';
 
@@ -63,18 +63,34 @@ export function GroupFilters({
   );
 }
 
-/** Toggles a group's member table between real staff and job-role rows. */
-export function GroupMemberKindFilter({ kind }: { kind: GroupMemberKind }) {
+/**
+ * Selects which membership kind to show. Options are the kinds present on the
+ * group, read from the database; "All kinds" removes the filter.
+ */
+export function GroupMemberKindFilter({
+  kind,
+  kinds,
+}: {
+  kind: string | null;
+  kinds: GroupMemberKindFacet[];
+}) {
+  const unknownKind =
+    kind && !kinds.some((facet) => facet.kind === kind) ? kind : null;
   return (
     <form method="get" className="flex items-center gap-2">
       <select
         name="memberKind"
-        defaultValue={kind}
+        defaultValue={kind ?? ''}
         aria-label="Membership kind"
         className={selectClass}
       >
-        <option value="USER">Staff memberships</option>
-        <option value="JOB_ROLE">Job-role memberships</option>
+        <option value="">All kinds</option>
+        {kinds.map((facet) => (
+          <option key={facet.kind} value={facet.kind}>
+            {facet.kind} ({facet.count})
+          </option>
+        ))}
+        {unknownKind && <option value={unknownKind}>{unknownKind}</option>}
       </select>
       <Button type="submit" variant="secondary" size="sm">
         Apply

@@ -12,7 +12,7 @@ There are three different things in the database that are easy to confuse:
 | --- | --- | --- |
 | **ACL group definition** | `dtvd_core.groups` | The real group: `name`, `kind`, `include`, `organization`, `key`, `description`. Source of truth (~1188 rows in QA). |
 | **Employee copy of a group** | `dtvd_employee.groups` | A copy of the same row (`_id` is shared). This is the `employee >> groups` tree. |
-| **Group membership** | `dtvd_employee.usergroups` | Links a worker to a group via `user` → `group`. `kind: "USER"` is real staff membership; `JOB_ROLE` links a role; most other rows are `VISITOR`. |
+| **Group membership** | `dtvd_employee.usergroups` | Links a worker to a group via `user` → `group`. Each row carries a `kind` (`USER`, `VISITOR`, … depending on the environment); the UI reads the real kinds from the database. |
 
 Other services also hold `groups` copies (`analytics`, `opensearch_v2`, `rdat`,
 `fatigue`, `device`, `iot`, `notification`). They share the `_id`, but store
@@ -45,7 +45,8 @@ copies are what the sync check compares against it.
 | `listGroupsPage(orgId, cursor, query)` | Keyset page of groups, sorted by name. `orgId = 'all'` lists every org; `query` searches the name. Returns `GroupRow`s with org name + member count. |
 | `groupOrganisationFacets()` | Every org that owns groups, with its group count (the category filter). |
 | `getGroupDetail(orgId, groupId)` | One group scoped to its org; wrong-org ids return `null`. |
-| `listGroupMembersPage(groupId, cursor, kind)` | Paged memberships, default `kind: 'USER'`; hydrates worker name/status/employee ID. |
+| `listGroupMembersPage(groupId, cursor, kind)` | Paged memberships; `kind` is one `usergroups.kind` value, or `null` for every kind. Hydrates worker name/status/employee ID. |
+| `groupMemberKindFacets(groupId)` | The `usergroups.kind` values present on one group, with counts — drives the member-kind dropdown from real data. |
 | `listGroupsForWorker(workerId)` | Worker → groups: `usergroups` rows for the worker, resolved to core group definitions. |
 | `searchWorkersForGroups(orgId, query)` | Worker lookup: exact id, or name/employee-ID search capped at 10. |
 
@@ -69,9 +70,15 @@ Group.find({ organization: orgId /* or {} */ })
 // Category counts
 Group.aggregate([{ $group: { _id: '$organization', count: { $sum: 1 } } }])
 
-// Members of one group
-UserGroup.find({ group: groupId, kind: 'USER' })
+// Members of one group, optionally filtered to one kind
+UserGroup.find({ group: groupId /*, kind */ })
 User.find({ _id: { $in: userIds } })
+
+// Kinds present on one group (dropdown options)
+UserGroup.aggregate([
+  { $match: { group: groupId } },
+  { $group: { _id: '$kind', count: { $sum: 1 } } },
+])
 
 // Groups for one worker
 UserGroup.find({ user: workerId, kind: 'USER' })
@@ -84,7 +91,7 @@ Group.find({ _id: { $in: groupIds } })
 | --- | --- | --- |
 | `/dashboard/groups` | [`src/app/dashboard/groups/page.tsx`](../../src/app/dashboard/groups/page.tsx) | All groups, name search, organisation filter, pager |
 | `/dashboard/[orgId]/groups` | [`src/app/dashboard/[orgId]/groups/page.tsx`](../../src/app/dashboard/[orgId]/groups/page.tsx) | One organisation's groups |
-| `/dashboard/[orgId]/groups/[groupId]` | [`src/app/dashboard/[orgId]/groups/[groupId]/page.tsx`](../../src/app/dashboard/[orgId]/groups/[groupId]/page.tsx) | Group fields + member table (staff / job-role toggle) |
+| `/dashboard/[orgId]/groups/[groupId]` | [`src/app/dashboard/[orgId]/groups/[groupId]/page.tsx`](../../src/app/dashboard/[orgId]/groups/[groupId]/page.tsx) | Group fields + member table (all kinds, DB-driven kind filter) |
 
 Route helpers are centralised in [`src/lib/routes.ts`](../../src/lib/routes.ts):
 `routes.groups()`, `routes.orgGroups(orgId)`, `routes.group(orgId, groupId)`.
@@ -103,8 +110,9 @@ Behaviour notes:
 
 - Group rows link to the group detail page; the organisation column links to
   that org's group list.
-- Members default to real staff memberships (`kind: 'USER'`); the dropdown
-  switches to `JOB_ROLE`.
+- Members show every kind by default ("All kinds"); the dropdown lists the
+  `usergroups.kind` values actually present on that group (with counts), read
+  from the database — nothing is hardcoded.
 - 10 rows per page, with prev/next via the shared `Pager`.
 
 ## 5. Phase 3 — worker profile groups card
@@ -209,6 +217,21 @@ npx vitest run src/domain/group-sync
 Vitest reports "No test suite found" for them. This predates the ACL work and
 is unrelated; the Vitest-style suites (including this phase's) pass.
 
+## 8b. Phase 7 — DB-driven member-kind filter
+
+Branch `feat/acl-groups-member-kinds`.
+
+- [`groups.ts`](../../src/domain/groups.ts) adds `groupMemberKindFacets(groupId)`:
+  a `$group` over `dtvd_employee.usergroups` scoped to the group, returning
+  `{ kind, count }` for each real `kind`. `listGroupMembersPage` now takes
+  `kind: string | null` and omits the `kind` condition when `null`.
+- [`group-filters.tsx`](../../src/components/dashboard/group-filters.tsx)
+  renders "All kinds" plus one option per DB value, labelled with the raw kind
+  and its count. No kind is hardcoded.
+- [`page.tsx`](../../src/app/dashboard/[orgId]/groups/[groupId]/page.tsx) reads
+  the kinds and the member page in parallel; the default is all kinds.
+- The dropdown and pager reset together when the kind changes (GET form).
+
 ## 9. Verification
 
 Run after each phase:
@@ -228,9 +251,12 @@ npm run build         # Phase 6 / before merging a route change
 2. **"Validate group sync" scope:** copy comparison is implemented; a
    membership-integrity card is still open (orphaned `usergroups`, missing
    user/group targets, org mismatch).
-3. **Membership kinds:** the member table defaults to `USER`; `JOB_ROLE` is
-   available through the filter. Decide whether `JOB_ROLE` should be shown by
-   default anywhere.
+3. **Membership kinds:** resolved in Phase 7 — the group detail member table
+   shows all kinds by default; its dropdown is built from the real
+   `usergroups.kind` values on that group. The worker profile card and the
+   find-by-worker result still show only `kind: 'USER'` (may be widened later).
+   The group list's per-group member count also still counts `kind: 'USER'`
+   rows only.
 4. **`assignedBy`:** present in production `usergroups` but not in the Mongoose
    schema, so it is currently not displayed.
 5. **Docs drift:** older architecture docs still describe flat routes and the
@@ -246,3 +272,4 @@ npm run build         # Phase 6 / before merging a route change
 | `feat/acl-groups-phase-4-find-by-worker` | `01e0093` (merged `5bf29f2`) | Phase 4 — find groups by worker |
 | `feat/acl-groups-phase-5-sync` | `4f6f68b` (merged `b0fe0ea`) | Phase 5 — group sync validation |
 | `feat/acl-groups-phase-6-tests` | — | Phase 6 — unit tests + full checks |
+| `feat/acl-groups-member-kinds` | — | Phase 7 — DB-driven member-kind filter + "All kinds" |

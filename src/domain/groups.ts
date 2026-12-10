@@ -24,9 +24,10 @@ import { WORKER_TYPE } from '@/domain/workers';
  *
  * The group *definition* lives in `dtvd_core.groups` (the source of truth);
  * `dtvd_employee.groups` is a copy of the same rows. Membership lives in
- * `dtvd_employee.usergroups`, where `kind === 'USER'` is real staff
- * membership (most other rows are `VISITOR`/`JOB_ROLE`). This module only
- * reads; the copy comparison lives in `domain/group-sync`.
+ * `dtvd_employee.usergroups`, and each membership row carries a `kind`
+ * (`USER`, `VISITOR`, …). The member UI filters by whichever kinds the
+ * group's rows actually contain, read from the database at request time.
+ * This module only reads; the copy comparison lives in `domain/group-sync`.
  */
 
 const escapeRegex = (value: string) =>
@@ -89,8 +90,11 @@ export interface GroupOrganisationFacet {
   count: number;
 }
 
-/** `usergroups.kind` values the UI can filter on. */
-export type GroupMemberKind = 'USER' | 'JOB_ROLE';
+/** One `usergroups.kind` value present on a group, with how many rows use it. */
+export interface GroupMemberKindFacet {
+  kind: string;
+  count: number;
+}
 
 const isoOf = (value: Date | string | null | undefined) =>
   value instanceof Date
@@ -241,25 +245,50 @@ export const getGroupDetail = cache(
 );
 
 /**
- * One page of a group's memberships. Defaults to real staff membership
- * (`kind: 'USER'`); `JOB_ROLE` rows are available via the filter. The page
- * sorts on `_id` because `usergroups.fullName` is a denormalized snapshot
- * that may be missing on older rows.
+ * The `usergroups.kind` values actually present on one group, with counts.
+ * Drives the member-kind dropdown so the options are the real data values —
+ * nothing is hardcoded.
+ */
+export const groupMemberKindFacets = cache(
+  async (groupId: string): Promise<GroupMemberKindFacet[]> => {
+    if (!isObjectId(groupId)) return [];
+    const rows = await employeeDatabaseModel('UserGroup')
+      .aggregate<{ _id: string | null; count: number }>([
+        { $match: { group: new Types.ObjectId(groupId) } },
+        { $group: { _id: '$kind', count: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+      ])
+      .exec();
+    return rows
+      .filter(
+        (row): row is { _id: string; count: number } =>
+          typeof row._id === 'string' && row._id.length > 0,
+      )
+      .map((row) => ({ kind: row._id, count: row.count }));
+  },
+);
+
+/**
+ * One page of a group's memberships. `kind` filters to one `usergroups.kind`
+ * value; `null` shows every kind. The page sorts on `_id` because
+ * `usergroups.fullName` is a denormalized snapshot that may be missing on
+ * older rows.
  */
 export const listGroupMembersPage = cache(
   async (
     groupId: string,
     cursor: string | null,
-    kind: GroupMemberKind,
+    kind: string | null,
   ): Promise<KeysetPage<GroupMemberRow>> => {
     if (!isObjectId(groupId)) return EMPTY_PAGE;
 
+    const memberKind = kind?.trim().slice(0, 60) || null;
     const page = await keysetPage<UserGroupDoc>(
       employeeDatabaseModel('UserGroup'),
-      { group: groupId, kind },
+      memberKind ? { group: groupId, kind: memberKind } : { group: groupId },
       {
         field: '_id',
-        scope: `group-members:${groupId}:${kind}`,
+        scope: `group-members:${groupId}:${memberKind ?? 'all'}`,
         cursor,
         limit: PAGE_SIZE,
       },
