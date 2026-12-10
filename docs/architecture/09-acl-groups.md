@@ -38,6 +38,7 @@ The portal reads group definitions from the **employee copy**
 | 6 | Unit tests + `lint` / `typecheck` / `build` | Done — `feat/acl-groups-phase-6-tests` |
 | 7 | DB-driven member-kind filter + "All kinds" | Done — `feat/acl-groups-member-kinds` |
 | 8 | Group display source → `dtvd_employee.groups` | Done — `feat/acl-groups-employee-source` |
+| 9 | Worker card + find-by-worker show all kinds | Done — `feat/acl-groups-worker-all-kinds` |
 
 ## 3. Phase 1 — domain reads
 
@@ -120,18 +121,18 @@ Behaviour notes:
 
 ## 5. Phase 3 — worker profile groups card
 
-The worker detail page now shows the worker's staff group memberships, read
-from `dtvd_employee.usergroups` and resolved to the core group definitions.
+The worker detail page shows the worker's group memberships (every
+`usergroups.kind`), read from `dtvd_employee.usergroups` and resolved to the
+employee group copy.
 
 - Component: [`worker-groups.tsx`](../../src/components/dashboard/worker-groups.tsx)
   — an async server component that calls `listGroupsForWorker(workerId)`.
 - Rendered on
   [`workers/[workerId]/page.tsx`](../../src/app/dashboard/[orgId]/workers/[workerId]/page.tsx)
   under a "Groups" heading, above the sync/access-key sections.
-- Each row links to the group detail page; the card shows an empty state when
-  the worker has no `USER` memberships.
-- `JOB_ROLE` memberships are deliberately excluded here; the group detail page
-  can list them.
+- Each row links to the group detail page and shows both the group's own kind
+  and the membership kind(s) linking the worker to it; the card shows an empty
+  state when the worker has no memberships.
 
 ## 6. Phase 4 — find groups by worker
 
@@ -144,7 +145,7 @@ The global groups page now has a "Find groups by worker" card:
   `requireActiveDatabaseConnection()` first, like every other action.
 - Search looks up workers by exact id, name or employee ID (case-insensitive,
   capped at 10), optionally scoped to one organisation. Picking a worker loads
-  their `kind: 'USER'` group memberships as a table linking to group detail.
+  their group memberships (all kinds) as a table linking to group detail.
 - `searchWorkersForGroups(orgId, query)` now accepts `orgId = 'all'` to search
   every organisation and returns each worker's organisation name/id.
 
@@ -251,6 +252,19 @@ Branch `feat/acl-groups-employee-source`.
 - Not switched: the organisation overview page (`src/domain/organisations.ts`)
   and the dashboard "groups" count (`src/domain/overview.ts`) still read core.
 
+## 8d. Phase 9 — worker-side all kinds
+
+Branch `feat/acl-groups-worker-all-kinds`.
+
+- `listGroupsForWorker(workerId)` no longer filters `kind: 'USER'`. It reads
+  every `usergroups` row for the worker, groups them by `group`, and returns the
+  raw membership kinds in `WorkerGroupRow.membershipKinds`.
+- [`worker-groups.tsx`](../../src/components/dashboard/worker-groups.tsx) and
+  the find-by-worker result in
+  [`group-worker-lookup.tsx`](../../src/components/dashboard/group-worker-lookup.tsx)
+  show the group's own kind plus a badge per membership kind.
+- Empty-state and helper text no longer say "staff" only.
+
 ## 9. Verification
 
 Run after each phase:
@@ -270,12 +284,11 @@ npm run build         # Phase 6 / before merging a route change
 2. **"Validate group sync" scope:** copy comparison is implemented; a
    membership-integrity card is still open (orphaned `usergroups`, missing
    user/group targets, org mismatch).
-3. **Membership kinds:** resolved in Phase 7 — the group detail member table
-   shows all kinds by default; its dropdown is built from the real
-   `usergroups.kind` values on that group. The worker profile card and the
-   find-by-worker result still show only `kind: 'USER'` (may be widened later).
-   The group list's per-group member count also still counts `kind: 'USER'`
-   rows only.
+3. **Membership kinds:** resolved — the group detail member table shows all
+   kinds by default (dropdown built from real `usergroups.kind` values), and the
+   worker profile card + find-by-worker result now show every membership kind
+   too. The group list's per-group member count still counts `kind: 'USER'`
+   rows only (see Phase 10).
 4. **`assignedBy`:** present in production `usergroups` but not in the Mongoose
    schema, so it is currently not displayed.
 5. **Docs drift:** older architecture docs still describe flat routes and the
@@ -297,3 +310,4 @@ npm run build         # Phase 6 / before merging a route change
 | `feat/acl-groups-phase-6-tests` | — | Phase 6 — unit tests + full checks |
 | `feat/acl-groups-member-kinds` | — | Phase 7 — DB-driven member-kind filter + "All kinds" |
 | `feat/acl-groups-employee-source` | — | Phase 8 — group display source → `dtvd_employee.groups` |
+| `feat/acl-groups-worker-all-kinds` | — | Phase 9 — worker card + find-by-worker show all kinds |

@@ -71,6 +71,8 @@ export interface WorkerGroupRow {
   key: string | null;
   organizationId: string;
   organizationName: string;
+  /** Raw `usergroups.kind` values linking this worker to the group. */
+  membershipKinds: string[];
 }
 
 /** A worker search hit for the "find groups by worker" lookup. */
@@ -339,17 +341,22 @@ export const listGroupsForWorker = cache(
     if (!isObjectId(workerId)) return [];
 
     const memberships = await employeeDatabaseModel('UserGroup')
-      .find({ user: workerId, kind: 'USER' })
-      .select('group')
+      .find({ user: workerId })
+      .select('group kind')
       .lean()
       .exec();
-    const groupIds = [
-      ...new Set(
-        memberships
-          .map((row) => idString(row.group))
-          .filter((id): id is string => !!id),
-      ),
-    ];
+
+    // One row per membership; a worker can link to the same group more than
+    // once (e.g. USER + VISITOR), so collect every kind per group.
+    const kindsByGroup = new Map<string, Set<string>>();
+    for (const membership of memberships) {
+      const groupId = idString(membership.group);
+      if (!groupId) continue;
+      const kinds = kindsByGroup.get(groupId) ?? new Set<string>();
+      kinds.add(membership.kind);
+      kindsByGroup.set(groupId, kinds);
+    }
+    const groupIds = [...kindsByGroup.keys()];
     if (!groupIds.length) return [];
 
     const groups = await employeeDatabaseModel('Group')
@@ -370,6 +377,7 @@ export const listGroupsForWorker = cache(
       organizationId: group.organization?.toString() ?? '',
       organizationName:
         names.get(group.organization?.toString() ?? '') ?? '—',
+      membershipKinds: [...(kindsByGroup.get(group._id.toString()) ?? [])].sort(),
     }));
   },
 );

@@ -58,7 +58,7 @@ function WorkerGroupsResult({ groups }: { groups: WorkerGroupRow[] }) {
   if (!groups.length)
     return (
       <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-        This worker has no staff group memberships.
+        This worker has no group memberships.
       </p>
     );
 
@@ -67,7 +67,8 @@ function WorkerGroupsResult({ groups }: { groups: WorkerGroupRow[] }) {
       <TableHeader>
         <TableRow>
           <TableHead>Group</TableHead>
-          <TableHead>Kind</TableHead>
+          <TableHead>Group kind</TableHead>
+          <TableHead>Membership kind</TableHead>
           <TableHead>Include</TableHead>
           <TableHead>Key</TableHead>
           <TableHead>Organisation</TableHead>
@@ -87,6 +88,19 @@ function WorkerGroupsResult({ groups }: { groups: WorkerGroupRow[] }) {
             <TableCell>
               <Badge variant="secondary">{group.kind}</Badge>
             </TableCell>
+            <TableCell>
+              {group.membershipKinds.length ? (
+                <span className="flex flex-wrap gap-1">
+                  {group.membershipKinds.map((kind) => (
+                    <Badge key={kind} variant="outline">
+                      {kind}
+                    </Badge>
+                  ))}
+                </span>
+              ) : (
+                '—'
+              )}
+            </TableCell>
             <TableCell>{group.include || '—'}</TableCell>
             <TableCell className="font-mono text-xs">
               {group.key ?? '—'}
@@ -101,7 +115,7 @@ function WorkerGroupsResult({ groups }: { groups: WorkerGroupRow[] }) {
 
 /**
  * "Find groups by worker": pick an org (or all), search by name / employee ID
- * / worker id, then pick a worker to see their staff group memberships.
+ * / worker id, then pick a worker to see their group memberships (all kinds).
  */
 export function GroupWorkerLookup({
   orgs,
@@ -139,7 +153,7 @@ export function GroupWorkerLookup({
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           Search a worker by name, employee ID or id, then pick them to see
-          their staff group memberships.
+          their group memberships.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
