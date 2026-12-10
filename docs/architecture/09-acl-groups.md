@@ -39,6 +39,7 @@ The portal reads group definitions from the **employee copy**
 | 7 | DB-driven member-kind filter + "All kinds" | Done — `feat/acl-groups-member-kinds` |
 | 8 | Group display source → `dtvd_employee.groups` | Done — `feat/acl-groups-employee-source` |
 | 9 | Worker card + find-by-worker show all kinds | Done — `feat/acl-groups-worker-all-kinds` |
+| 10 | Group member counts include all kinds | Done — `feat/acl-groups-member-counts` |
 
 ## 3. Phase 1 — domain reads
 
@@ -265,6 +266,14 @@ Branch `feat/acl-groups-worker-all-kinds`.
   show the group's own kind plus a badge per membership kind.
 - Empty-state and helper text no longer say "staff" only.
 
+## 8e. Phase 10 — member counts include all kinds
+
+Branch `feat/acl-groups-member-counts`.
+
+- `memberCounts` no longer filters `kind: 'USER'`: the per-group "Members"
+  number in the group list and detail card counts every `usergroups` row.
+- The count now matches the default "All kinds" member table.
+
 ## 9. Verification
 
 Run after each phase:
@@ -285,10 +294,9 @@ npm run build         # Phase 6 / before merging a route change
    membership-integrity card is still open (orphaned `usergroups`, missing
    user/group targets, org mismatch).
 3. **Membership kinds:** resolved — the group detail member table shows all
-   kinds by default (dropdown built from real `usergroups.kind` values), and the
-   worker profile card + find-by-worker result now show every membership kind
-   too. The group list's per-group member count still counts `kind: 'USER'`
-   rows only (see Phase 10).
+   kinds by default (dropdown built from real `usergroups.kind` values), the
+   worker profile card + find-by-worker result show every membership kind, and
+   group member counts include every kind.
 4. **`assignedBy`:** present in production `usergroups` but not in the Mongoose
    schema, so it is currently not displayed.
 5. **Docs drift:** older architecture docs still describe flat routes and the
@@ -311,3 +319,4 @@ npm run build         # Phase 6 / before merging a route change
 | `feat/acl-groups-member-kinds` | — | Phase 7 — DB-driven member-kind filter + "All kinds" |
 | `feat/acl-groups-employee-source` | — | Phase 8 — group display source → `dtvd_employee.groups` |
 | `feat/acl-groups-worker-all-kinds` | — | Phase 9 — worker card + find-by-worker show all kinds |
+| `feat/acl-groups-member-counts` | — | Phase 10 — group member counts include all kinds |
